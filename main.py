@@ -1,6 +1,6 @@
-
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from pathlib import Path
 import pandas as pd
@@ -79,9 +79,28 @@ class AccidentData(BaseModel):
     Distance: float = 0.0
 
 
-# Homepage
-@app.get("/")
+# Website (served from this same server, so one public link does everything)
+BASE_DIR = Path(__file__).resolve().parent
+
+
+@app.get("/", include_in_schema=False)
 def home():
+    return FileResponse(BASE_DIR / "index.html")
+
+
+@app.get("/script.js", include_in_schema=False)
+def site_script():
+    return FileResponse(BASE_DIR / "script.js", media_type="application/javascript")
+
+
+@app.get("/style.css", include_in_schema=False)
+def site_style():
+    return FileResponse(BASE_DIR / "style.css", media_type="text/css")
+
+
+# API status message (this used to be the homepage)
+@app.get("/status")
+def api_status():
     return {
         "message": "Accident Severity API is running"
     }
