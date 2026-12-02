@@ -1,0 +1,12 @@
+fastapi
+uvicorn
+pandas
+numpy
+scikit-learn
+lightgbm
+joblib
+sqlalchemy>=2.0
+pymysql>=1.1
+cryptography>=42
+bcrypt>=4.0
+PyJWT>=2.8
