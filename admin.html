@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RAPD Admin</title>
+<link rel="stylesheet" href="style.css?v=6">
+<style>
+a.c{text-decoration:none;display:inline-block}
+.adm{position:relative;z-index:2;max-width:1100px;margin:0 auto;padding:110px 6vw 60px}
+.adm h1{font-size:clamp(34px,5vw,56px);margin:0 0 6px}
+.adm .sub2{opacity:.8;margin:0 0 28px;font-size:16px}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:26px}
+.gl{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.22);border-radius:20px;padding:20px 22px}
+.gl .k{margin-bottom:8px}
+.gl .n{font-size:46px;font-weight:300;letter-spacing:-.04em;line-height:1}
+.panel{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.22);border-radius:24px;padding:24px 26px;margin-bottom:26px}
+.panel h2{font-size:22px;margin:0 0 16px;letter-spacing:-.02em}
+.panel .bar span:last-child{text-align:right}
+.rr{display:grid;grid-template-columns:56px 52px 1.1fr 2fr auto;gap:12px;align-items:center;padding:11px 0;border-top:1px solid rgba(255,255,255,.18);font-size:14px}
+.rr:first-of-type{border-top:0}
+.rr b{font-weight:600}.rr .dim{opacity:.6}
+.gate{max-width:480px;margin:18vh auto 0;text-align:center}
+.gate p{opacity:.85;line-height:1.5}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:24px}
+@media(max-width:760px){.cards{grid-template-columns:1fr}.rr{grid-template-columns:44px 1fr auto}.rr .nt{grid-column:1/-1}.adm{padding-top:90px}}
+</style>
+</head>
+<body>
+<div class="bg"><i></i><i></i></div>
+<div class="bar0"><a class="logo" href="/"><b>ACCIDENT</b><span>SEVERITY</span></a>
+ <div class="who"><a class="c" href="/?site=1">Back to site</a><span id="who"></span><button class="c" id="logout" type="button">Log out</button></div></div>
+
+<div class="adm">
+ <div class="gate" id="gate"><h1 style="font-size:34px">Admin</h1><p id="gmsg">Checking your account...</p><a class="pill" id="glink" href="/" style="display:none;text-decoration:none;margin-top:10px">Go to the site</a></div>
+
+ <div id="app" hidden>
+  <div class="top"><div><h1>Admin dashboard</h1><p class="sub2">System-wide usage of RAPD.</p></div><button class="c" id="refresh" type="button">Refresh</button></div>
+  <div class="cards">
+   <div class="gl"><div class="k">Total users</div><div class="n" id="n_users">-</div></div>
+   <div class="gl"><div class="k">Saved predictions</div><div class="n" id="n_preds">-</div></div>
+   <div class="gl"><div class="k">Most common severity</div><div class="n" id="n_top">-</div></div>
+  </div>
+  <div class="panel"><h2>Severity breakdown</h2><div id="sev"></div></div>
+  <div class="panel"><h2>Recent predictions</h2><div id="recent"></div><div class="er" id="er"></div></div>
+ </div>
+</div>
+
+<script>
+const TK="severity_token";
+const API=location.protocol==="file:"?"https://accident-severity-prediction-rapd.onrender.com":"";
+const $=id=>document.getElementById(id);
+let TOKEN=null;try{TOKEN=localStorage.getItem(TK)}catch(_){}
+const el=(tag,cls,txt)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(txt!=null)x.textContent=txt;return x};
+async function api(path,opt){opt=opt||{};opt.headers=Object.assign({"Content-Type":"application/json"},opt.headers||{});
+ if(TOKEN)opt.headers.Authorization="Bearer "+TOKEN;
+ const r=await fetch(API+path,opt);let d=null;try{d=await r.json()}catch(_){}return{r,d}}
+function gate(msg,linkText){$("gmsg").textContent=msg;$("app").hidden=true;$("gate").hidden=false;
+ if(linkText){$("glink").textContent=linkText;$("glink").style.display=""}}
+$("logout").onclick=()=>{try{localStorage.removeItem(TK)}catch(_){}location.href="/"};
+
+async function load(){
+ $("er").textContent="";
+ try{
+  const{r,d}=await api("/admin/stats");
+  if(r.status===401||r.status===403){gate("This page is for admins only.","Go to the site");return}
+  if(!r.ok||!d)throw new Error("Could not load the admin data.");
+  $("n_users").textContent=d.total_users;$("n_preds").textContent=d.total_predictions;
+  const br=d.severity_breakdown||{},keys=["S1","S2","S3","S4"],tot=keys.reduce((a,k)=>a+(br[k]||0),0);
+  let top=null;keys.forEach(k=>{if((br[k]||0)>(top?br[top]:0))top=k});
+  $("n_top").textContent=top||"-";
+  const sv=$("sev");sv.textContent="";
+  keys.forEach(k=>{const n=br[k]||0,row=el("div","bar"),tr=el("div","tr"),fl=el("div","fl");
+   tr.appendChild(fl);row.append(el("span",null,k),tr,el("span",null,String(n)));sv.appendChild(row);
+   requestAnimationFrame(()=>{fl.style.width=(tot?n/tot*100:0)+"%"})});
+  const rc=$("recent");rc.textContent="";
+  const rows=d.recent_predictions||[];
+  if(!rows.length)rc.appendChild(el("p","dim","No saved predictions yet."));
+  rows.forEach(p=>{const row=el("div","rr");
+   row.append(el("span","dim","#"+p.id),el("b",null,"S"+p.severity),el("span",null,p.city+" (user "+p.user_id+")"),
+    el("span","nt"+(p.note?"":" dim"),p.note||"No note"));
+   const del=el("button","c","Delete");del.type="button";
+   del.onclick=async()=>{if(!confirm("Delete saved prediction #"+p.id+"?"))return;del.disabled=true;
+    const{r}=await api("/history/"+p.id,{method:"DELETE"});
+    if(r.ok)load();else{del.disabled=false;$("er").textContent="Could not delete (error "+r.status+")."}};
+   row.appendChild(del);rc.appendChild(row)});
+  $("gate").hidden=true;$("app").hidden=false;
+ }catch(e){gate(e instanceof TypeError?"Could not reach the server. Check your connection and try again.":e.message)}
+}
+$("refresh").onclick=load;
+
+(async()=>{
+ if(!TOKEN){gate("Please log in on the main site first, then open this page again.","Go to the login page");return}
+ try{
+  const{r,d}=await api("/auth/me");
+  if(r.status===401){try{localStorage.removeItem(TK)}catch(_){}gate("Your session has expired. Please log in again.","Go to the login page");return}
+  if(!r.ok||!d)throw new Error("Could not check your account.");
+  if(d.role!=="admin"){gate("This page is for admins only.","Back to the site");return}
+  $("who").textContent=d.name+" (Admin)";load();
+ }catch(e){gate(e instanceof TypeError?"Could not reach the server. It may be waking up, so wait a minute and refresh.":e.message)}
+})();
+</script>
+</body>
+</html>
