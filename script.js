@@ -13,10 +13,12 @@ if("scrollRestoration" in history)history.scrollRestoration="manual";
 scrollTo(0,0);
 addEventListener("pageshow",e=>{if(e.persisted)location.reload()});
 /* intro */
+const IL=$("il");"ACCIDENT SEVERITY".split("").forEach((c,i)=>{const s=document.createElement("span");s.style.setProperty("--i",i);s.innerHTML=c===" "?"&nbsp;":c;IL.appendChild(s)});
 let ended=false;
 function endIntro(){if(ended)return;ended=true;$("intro").classList.add("go");setTimeout(()=>{$("intro").remove();document.body.classList.remove("lock");start()},1000)}
 const RM=matchMedia("(prefers-reduced-motion: reduce)").matches;
-function startIntro(){$("intro").style.display="";setTimeout(endIntro,RM?300:3800)}
+function phase2(){if(ended)return;$("intro").classList.add("t2");$("ibf").style.width="100%";let n=0;const cv=setInterval(()=>{n=Math.min(100,n+3);$("inum").textContent=n+"%";if(n>=100)clearInterval(cv)},65)}
+function startIntro(){$("intro").style.display="";setTimeout(phase2,RM?50:3000);setTimeout(endIntro,RM?2500:5400)}
 $("intro").onclick=endIntro;
 /* data */
 const d0=new Date(),pad=n=>String(n).padStart(2,"0"),iso=d=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
@@ -206,7 +208,12 @@ $("a_form").onsubmit=async e=>{e.preventDefault();
  }catch(err){$("a_er").textContent=err instanceof TypeError?"Could not reach the server. Check your connection and try again.":err.message;
   btn.disabled=false;btn.textContent=label;$("a_st").textContent=""}};
 $("logout").onclick=()=>{store(null);location.reload()};
-function showApp(){$("auth").remove();$("uname").textContent=USER.name;startIntro();sync();fetch(API+HEALTH_PATH).catch(()=>{});predict();loadHistory()}
+function showApp(){
+ $("auth").remove();
+ $("uname").textContent=USER.name+(USER.role==="admin"?" (Admin)":"");
+ if(USER.role==="admin"){$("nav_admin").style.display="";$("admin").style.display="";loadAdmin()}
+ startIntro();sync();fetch(API+HEALTH_PATH).catch(()=>{});predict();loadHistory()
+}
 (async()=>{
  if(!TOKEN)return;
  $("a_form").classList.add("chk");$("a_st").textContent="Checking your session... (the server may be waking up)";
@@ -225,12 +232,32 @@ async function loadHistory(){
  try{const{r,d}=await api("/history");if(r.status===401){expired();return}
   if(!r.ok||!Array.isArray(d))throw new Error("x");renderHistory(d)
  }catch(e){$("hl").textContent="Could not load your history."}}
-function renderHistory(items){const box=$("hl");box.textContent="";
+function renderHistory(items){
+ const box=$("hl");box.textContent="";
  if(!items.length){const p=document.createElement("p");p.className="lead";p.textContent="Nothing saved yet. Make a prediction and press Save to my history.";box.appendChild(p);return}
- items.slice(0,20).forEach(it=>{const row=document.createElement("div");row.className="hr";
+ items.slice(0,20).forEach(it=>{
+  const row=document.createElement("div");row.className="hr";
   const b=document.createElement("b");b.textContent="S"+it.severity;
   const a=document.createElement("span");a.textContent=it.location||it.city;
   const t=document.createElement("span");t.textContent=(it.date||"")+(it.hour!=null?" at "+pad(it.hour)+":00":"");
   const w=it.details||{};const sm=document.createElement("small");
   sm.textContent=[w.condition,w.temperature_f!=null?w.temperature_f+" F":null,(w.roads&&w.roads.length)?w.roads.join(", "):null].filter(Boolean).join(" | ");
-  [b,a,t,sm].forEach(x=>row.appendChild(x));box.appendChild(row)})}
+  const act=document.createElement("div");act.className="hr-act";
+  const inp=document.createElement("input");inp.className="fi note-in";inp.placeholder="Add a note...";inp.value=it.note||"";
+  const sv=document.createElement("button");sv.className="c";sv.type="button";sv.textContent="Save note";
+  sv.onclick=async()=>{sv.disabled=true;const{r}=await api("/history/"+it.id,{method:"PUT",body:JSON.stringify({note:inp.value})});sv.disabled=false;sv.textContent=r.ok?"Saved":"Error";setTimeout(()=>sv.textContent="Save note",1200)};
+  const del=document.createElement("button");del.className="c";del.type="button";del.textContent="Delete";
+  del.onclick=async()=>{del.disabled=true;const{r}=await api("/history/"+it.id,{method:"DELETE"});if(r.ok)loadHistory();else del.disabled=false};
+  act.append(inp,sv,del);
+  row.append(b,a,t,sm,act);box.appendChild(row)
+ })
+}
+async function loadAdmin(){
+ const box=$("admin_stats");
+ try{
+  const{r,d}=await api("/admin/stats");
+  if(!r.ok)throw new Error();
+  const br=Object.entries(d.severity_breakdown||{}).map(([k,v])=>k+": "+v).join(" | ")||"No data";
+  box.innerHTML="<div><h3>Total users</h3><p>"+d.total_users+"</p></div><div><h3>Saved predictions</h3><p>"+d.total_predictions+"</p></div><div><h3>Severity breakdown</h3><p>"+br+"</p></div>";
+ }catch(e){box.innerHTML="<p class='lead'>Could not load admin stats.</p>"}
+}
