@@ -1,6 +1,6 @@
-
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from pathlib import Path
 import numpy as np
@@ -138,7 +138,7 @@ def risk_from_probs(probs: np.ndarray):
 
 
 # Homepage
-@app.get("/")
+@app.get("/api")
 def home():
     return {
         "message": "Accident Severity API is running"
@@ -221,3 +221,12 @@ def heatmap(data: AccidentData):
         traceback.print_exc()
 
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# Serve the website (index.html, style.css, script.js) from the "frontend" folder.
+# This must stay at the very bottom so the API routes above take priority.
+FRONTEND_DIR = Path(__file__).resolve().parent / "frontend"
+if FRONTEND_DIR.is_dir():
+    app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
+else:
+    print("WARNING: 'frontend' folder not found, website will not be served")
