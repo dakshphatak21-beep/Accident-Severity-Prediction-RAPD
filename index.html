@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>RAPD</title>
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body class="lock">
 <div id="auth"><div class="ac">
@@ -24,7 +24,7 @@
  <div class="sk">CLICK TO SKIP</div></div>
 <div class="bg" id="bg"><i></i><i></i></div><div class="pg" id="pg"></div>
 <div class="bar0"><a class="logo" href="#s0"><b>ACCIDENT</b><span>SEVERITY</span></a>
- <nav class="lk" id="lk"><a href="#s0" class="on">Home</a><a href="#s1">Predict</a><a href="#hm">Heatmap</a><a href="#sh">History</a><a href="#admin" id="nav_admin" style="display:none">Admin</a><a href="#s2">About</a></nav><div class="who"><span id="uname"></span><button class="c" id="logout" type="button">Log out</button></div></div>
+ <nav class="lk" id="lk"><a href="#s0" class="on">Home</a><a href="#s1">Predict</a><a href="#hm">Heatmap</a><a href="#sh">History</a><a href="#s2">About</a><a href="/admin" id="nav_admin" style="display:none">Admin</a></nav><div class="who"><span id="uname"></span><button class="c" id="logout" type="button">Log out</button></div></div>
 
 <section id="s0"><div class="k rv">Machine learning model</div>
  <h1 class="rv" style="--d:1">How severe will<br>the accident be?</h1>
@@ -65,9 +65,6 @@
 <section id="sh"><div class="k rv">History</div><h2 class="rv" style="--d:1">Your saved predictions</h2>
  <div class="hl rv" style="--d:2" id="hl"><p class="lead">Loading...</p></div></section>
 
-<section id="admin" style="display:none"><div class="k rv">Admin</div><h2 class="rv" style="--d:1">System overview</h2>
- <div class="ab rv" style="--d:2" id="admin_stats"><p class="lead">Loading stats...</p></div></section>
-
 <section id="s2"><div class="ab2 rv">
  <h2>Why we built this</h2>
  <div class="es">
@@ -80,6 +77,6 @@
   <p class="fine">RAPD is built with Python, FastAPI, LightGBM, scikit-learn and MySQL. Weather from Open-Meteo.</p>
  </div></div></section>
 
-<script src="script.js?v=5"></script>
+<script src="script.js?v=7"></script>
 </body>
 </html>
