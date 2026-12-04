@@ -202,21 +202,22 @@ $("a_form").onsubmit=async e=>{e.preventDefault();
  $("a_st").textContent="The server may take up to a minute to wake up the first time.";
  try{const{r,d}=await api(mode==="signup"?"/auth/signup":"/auth/login",{method:"POST",body:JSON.stringify(mode==="signup"?{name,email,password}:{email,password})});
   if(!r.ok||!d||!d.token)throw new Error(errText(r,d));
-  store(d.token);USER=d.user;showApp();
+  store(d.token);USER=d.user;showApp(true);
  }catch(err){$("a_er").textContent=err instanceof TypeError?"Could not reach the server. Check your connection and try again.":err.message;
   btn.disabled=false;btn.textContent=label;$("a_st").textContent=""}};
 $("logout").onclick=()=>{store(null);location.reload()};
-function showApp(){
+function showApp(fresh){
+ if(USER.role==="admin"&&location.protocol.indexOf("http")===0&&(fresh||!/[?&]site=1/.test(location.search))){location.replace("/admin");return}
  $("auth").remove();
  $("uname").textContent=USER.name+(USER.role==="admin"?" (Admin)":"");
- if(USER.role==="admin"){$("nav_admin").style.display="";$("admin").style.display="";loadAdmin()}
+ if(USER.role==="admin"){$("nav_admin").style.display=""}
  startIntro();sync();fetch(API+HEALTH_PATH).catch(()=>{});predict();loadHistory()
 }
 (async()=>{
  if(!TOKEN)return;
  $("a_form").classList.add("chk");$("a_st").textContent="Checking your session... (the server may be waking up)";
  try{const{r,d}=await api("/auth/me");
-  if(r.ok&&d&&d.name){USER=d;showApp();return}
+  if(r.ok&&d&&d.name){USER=d;showApp(false);return}
   if(r.status===401)store(null);else $("a_er").textContent=errText(r,d);
  }catch(e){$("a_er").textContent="Could not reach the server. Check your connection and try again."}
  $("a_form").classList.remove("chk");$("a_st").textContent=""})();
@@ -249,13 +250,4 @@ function renderHistory(items){
   act.append(inp,sv,del);
   row.append(b,a,t,sm,act);box.appendChild(row)
  })
-}
-async function loadAdmin(){
- const box=$("admin_stats");
- try{
-  const{r,d}=await api("/admin/stats");
-  if(!r.ok)throw new Error();
-  const br=Object.entries(d.severity_breakdown||{}).map(([k,v])=>k+": "+v).join(" | ")||"No data";
-  box.innerHTML="<div><h3>Total users</h3><p>"+d.total_users+"</p></div><div><h3>Saved predictions</h3><p>"+d.total_predictions+"</p></div><div><h3>Severity breakdown</h3><p>"+br+"</p></div>";
- }catch(e){box.innerHTML="<p class='lead'>Could not load admin stats.</p>"}
 }
