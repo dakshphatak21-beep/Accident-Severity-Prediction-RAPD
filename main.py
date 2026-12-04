@@ -1,4 +1,3 @@
-
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -232,6 +231,7 @@ SITE_FILES = {
     "index.html": "text/html",
     "style.css": "text/css",
     "script.js": "application/javascript",
+    "admin.html": "text/html",
 }
 
 
@@ -247,12 +247,17 @@ def serve_site_file(name: str):
     p = find_site_file(name)
     if p is None:
         raise HTTPException(status_code=404, detail=f"{name} not found next to main.py")
-    return FileResponse(p, media_type=SITE_FILES[name])
+    return FileResponse(p, media_type=SITE_FILES[name], headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/", include_in_schema=False)
 def site_index():
     return serve_site_file("index.html")
+
+
+@app.get("/admin", include_in_schema=False)
+def site_admin():
+    return serve_site_file("admin.html")
 
 
 @app.get("/index.html", include_in_schema=False)
