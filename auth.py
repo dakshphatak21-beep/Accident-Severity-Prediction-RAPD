@@ -1,20 +1,3 @@
-"""
-Login + history for the Severity AI API (FastAPI + MySQL).
-
-Add to your existing main.py:
-
-    from auth import router as auth_router
-    app.include_router(auth_router)
-
-Environment variables (set them on Render, never put them in code):
-    DATABASE_URL   mysql+pymysql://USER:PASSWORD@HOST:3306/DBNAME
-      or, instead of DATABASE_URL, these separate settings (easier, no escaping needed):
-    DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME
-    JWT_SECRET     a long random string (python -c "import secrets; print(secrets.token_hex(32))")
-Optional:
-    DB_SSL=1       force an encrypted connection (needed by Aiven, TiDB Cloud, etc.)
-    DB_SSL_CA      path to the provider's CA certificate, to also verify the server
-"""
 import os
 import re
 import json
@@ -26,12 +9,11 @@ import bcrypt
 import jwt
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Text, create_engine, func
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Text, create_engine, func, inspect, text
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
-# ---------------------------------------------------------------- database
 Base = declarative_base()
 
 
@@ -40,10 +22,9 @@ def _build_engine():
     host = os.getenv("DB_HOST")
     if raw:
         url = make_url(raw)
-        if url.drivername == "mysql":  # many providers hand out mysql://...
+        if url.drivername == "mysql":
             url = url.set(drivername="mysql+pymysql")
     elif host:
-        # Separate settings: no need to escape special characters in the password.
         url = URL.create(
             "mysql+pymysql",
             username=os.getenv("DB_USER"),
@@ -76,6 +57,7 @@ class User(Base):
     name = Column(String(100), nullable=False)
     email = Column(String(255), nullable=False, unique=True, index=True)
     password_hash = Column(String(255), nullable=False)
+    role = Column(String(20), nullable=False, default="user", server_default="user")
     created_at = Column(DateTime, server_default=func.now())
 
 
@@ -88,24 +70,39 @@ class PredictionRecord(Base):
     pred_date = Column(String(10))
     pred_hour = Column(Integer)
     severity = Column(Integer, nullable=False)
-    probabilities = Column(Text)  # JSON list of 4 numbers
-    details = Column(Text)        # JSON: weather + road features
+    probabilities = Column(Text)
+    details = Column(Text)
+    note = Column(String(500), nullable=True)
     created_at = Column(DateTime, server_default=func.now())
 
 
 _ready = False
 
 
+def _ensure_columns(eng):
+    """Safely add new columns to existing tables without dropping data."""
+    insp = inspect(eng)
+    with eng.begin() as conn:
+        if "users" in insp.get_table_names():
+            cols = {c["name"] for c in insp.get_columns("users")}
+            if "role" not in cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN role VARCHAR(20) NOT NULL DEFAULT 'user'"))
+        if "predictions" in insp.get_table_names():
+            cols = {c["name"] for c in insp.get_columns("predictions")}
+            if "note" not in cols:
+                conn.execute(text("ALTER TABLE predictions ADD COLUMN note VARCHAR(500) NULL"))
+
+
 def get_db():
-    """Creates the tables on first use, then hands out a session."""
     global _ready
     if engine is None:
         raise HTTPException(503, "Database is not configured (DATABASE_URL is missing).")
     if not _ready:
         try:
             Base.metadata.create_all(engine)
+            _ensure_columns(engine)
             _ready = True
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             print("Database error:", exc)
             raise HTTPException(503, "Database is unavailable. Please try again shortly.")
     db = SessionLocal()
@@ -116,10 +113,8 @@ def get_db():
 
 
 # ---------------------------------------------------------------- security
-JWT_SECRET = os.getenv("JWT_SECRET")
-if not JWT_SECRET:
-    print("WARNING: JWT_SECRET is not set. Using a temporary key, so logins reset on every restart.")
-    JWT_SECRET = secrets.token_hex(32)
+JWT_SECRET = os.getenv("JWT_SECRET") or secrets.token_hex(32)
+ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "").strip().lower()
 TOKEN_DAYS = 7
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -153,8 +148,14 @@ def current_user(authorization: Optional[str] = Header(None), db: Session = Depe
     return user
 
 
+def require_admin(user: User = Depends(current_user)) -> User:
+    if user.role != "admin":
+        raise HTTPException(403, "Admin access required.")
+    return user
+
+
 def _public(user: User) -> dict:
-    return {"id": user.id, "name": user.name, "email": user.email}
+    return {"id": user.id, "name": user.name, "email": user.email, "role": user.role}
 
 
 # ---------------------------------------------------------------- routes
@@ -180,6 +181,11 @@ class HistoryIn(BaseModel):
     severity: int
     probabilities: Optional[List[float]] = None
     details: Optional[dict] = None
+    note: Optional[str] = None
+
+
+class NoteUpdateIn(BaseModel):
+    note: str
 
 
 @router.post("/auth/signup")
@@ -193,7 +199,8 @@ def signup(body: SignupIn, db: Session = Depends(get_db)):
         raise HTTPException(400, "Password must be at least 8 characters.")
     if db.query(User).filter(User.email == email).first():
         raise HTTPException(409, "An account with this email already exists. Try logging in.")
-    user = User(name=name, email=email, password_hash=hash_password(body.password))
+    role = "admin" if (ADMIN_EMAIL and email == ADMIN_EMAIL) else "user"
+    user = User(name=name, email=email, password_hash=hash_password(body.password), role=role)
     db.add(user)
     try:
         db.commit()
@@ -232,6 +239,7 @@ def save_history(body: HistoryIn, user: User = Depends(current_user), db: Sessio
         severity=body.severity,
         probabilities=json.dumps(body.probabilities or []),
         details=details,
+        note=(body.note or "").strip()[:500] or None,
     )
     db.add(rec)
     db.commit()
@@ -257,7 +265,63 @@ def list_history(user: User = Depends(current_user), db: Session = Depends(get_d
             "severity": r.severity,
             "probabilities": json.loads(r.probabilities or "[]"),
             "details": json.loads(r.details or "{}"),
+            "note": r.note or "",
             "saved_at": r.created_at.isoformat() if r.created_at else None,
         }
         for r in rows
     ]
+
+
+@router.put("/history/{record_id}")
+def update_history_note(
+    record_id: int,
+    body: NoteUpdateIn,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    rec = db.get(PredictionRecord, record_id)
+    if not rec:
+        raise HTTPException(404, "Prediction not found.")
+    if rec.user_id != user.id and user.role != "admin":
+        raise HTTPException(403, "Not allowed to edit this prediction.")
+    rec.note = body.note.strip()[:500] or None
+    db.commit()
+    return {"id": rec.id, "note": rec.note or ""}
+
+
+@router.delete("/history/{record_id}")
+def delete_history(
+    record_id: int,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    rec = db.get(PredictionRecord, record_id)
+    if not rec:
+        raise HTTPException(404, "Prediction not found.")
+    if rec.user_id != user.id and user.role != "admin":
+        raise HTTPException(403, "Not allowed to delete this prediction.")
+    db.delete(rec)
+    db.commit()
+    return {"deleted": record_id}
+
+
+@router.get("/admin/stats")
+def admin_stats(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    total_users = db.query(func.count(User.id)).scalar()
+    total_predictions = db.query(func.count(PredictionRecord.id)).scalar()
+    counts = (
+        db.query(PredictionRecord.severity, func.count(PredictionRecord.id))
+        .group_by(PredictionRecord.severity)
+        .all()
+    )
+    severity_breakdown = {f"S{s}": c for s, c in counts}
+    recent = db.query(PredictionRecord).order_by(PredictionRecord.id.desc()).limit(10).all()
+    return {
+        "total_users": total_users,
+        "total_predictions": total_predictions,
+        "severity_breakdown": severity_breakdown,
+        "recent_predictions": [
+            {"id": r.id, "user_id": r.user_id, "city": r.city, "severity": r.severity, "note": r.note or ""}
+            for r in recent
+        ],
+    }
