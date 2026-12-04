@@ -13,12 +13,10 @@ if("scrollRestoration" in history)history.scrollRestoration="manual";
 scrollTo(0,0);
 addEventListener("pageshow",e=>{if(e.persisted)location.reload()});
 /* intro */
-const IL=$("il");"ACCIDENT SEVERITY".split("").forEach((c,i)=>{const s=document.createElement("span");s.style.setProperty("--i",i);s.innerHTML=c===" "?"&nbsp;":c;IL.appendChild(s)});
 let ended=false;
 function endIntro(){if(ended)return;ended=true;$("intro").classList.add("go");setTimeout(()=>{$("intro").remove();document.body.classList.remove("lock");start()},1000)}
 const RM=matchMedia("(prefers-reduced-motion: reduce)").matches;
-function phase2(){if(ended)return;$("intro").classList.add("t2");$("ibf").style.width="100%";let n=0;const cv=setInterval(()=>{n=Math.min(100,n+3);$("inum").textContent=n+"%";if(n>=100)clearInterval(cv)},65)}
-function startIntro(){$("intro").style.display="";setTimeout(phase2,RM?50:3000);setTimeout(endIntro,RM?2500:5400)}
+function startIntro(){$("intro").style.display="";setTimeout(endIntro,RM?300:3800)}
 $("intro").onclick=endIntro;
 /* data */
 const d0=new Date(),pad=n=>String(n).padStart(2,"0"),iso=d=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
