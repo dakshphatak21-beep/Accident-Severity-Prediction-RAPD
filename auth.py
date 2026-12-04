@@ -115,6 +115,12 @@ def get_db():
 # ---------------------------------------------------------------- security
 JWT_SECRET = os.getenv("JWT_SECRET") or secrets.token_hex(32)
 ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "").strip().lower()
+ADMIN_EMAILS = {e.strip().lower() for e in ADMIN_EMAIL.split(",") if e.strip()}  # one or more, comma-separated
+
+
+def is_admin(user) -> bool:
+    """Admin if the database says so, or if the email is listed in ADMIN_EMAIL (works for existing accounts too)."""
+    return user.role == "admin" or user.email in ADMIN_EMAILS
 TOKEN_DAYS = 7
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -149,13 +155,13 @@ def current_user(authorization: Optional[str] = Header(None), db: Session = Depe
 
 
 def require_admin(user: User = Depends(current_user)) -> User:
-    if user.role != "admin":
+    if not is_admin(user):
         raise HTTPException(403, "Admin access required.")
     return user
 
 
 def _public(user: User) -> dict:
-    return {"id": user.id, "name": user.name, "email": user.email, "role": user.role}
+    return {"id": user.id, "name": user.name, "email": user.email, "role": "admin" if is_admin(user) else user.role}
 
 
 # ---------------------------------------------------------------- routes
@@ -199,7 +205,7 @@ def signup(body: SignupIn, db: Session = Depends(get_db)):
         raise HTTPException(400, "Password must be at least 8 characters.")
     if db.query(User).filter(User.email == email).first():
         raise HTTPException(409, "An account with this email already exists. Try logging in.")
-    role = "admin" if (ADMIN_EMAIL and email == ADMIN_EMAIL) else "user"
+    role = "admin" if email in ADMIN_EMAILS else "user"
     user = User(name=name, email=email, password_hash=hash_password(body.password), role=role)
     db.add(user)
     try:
@@ -282,7 +288,7 @@ def update_history_note(
     rec = db.get(PredictionRecord, record_id)
     if not rec:
         raise HTTPException(404, "Prediction not found.")
-    if rec.user_id != user.id and user.role != "admin":
+    if rec.user_id != user.id and not is_admin(user):
         raise HTTPException(403, "Not allowed to edit this prediction.")
     rec.note = body.note.strip()[:500] or None
     db.commit()
@@ -298,7 +304,7 @@ def delete_history(
     rec = db.get(PredictionRecord, record_id)
     if not rec:
         raise HTTPException(404, "Prediction not found.")
-    if rec.user_id != user.id and user.role != "admin":
+    if rec.user_id != user.id and not is_admin(user):
         raise HTTPException(403, "Not allowed to delete this prediction.")
     db.delete(rec)
     db.commit()
