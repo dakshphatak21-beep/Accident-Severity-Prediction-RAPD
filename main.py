@@ -50,40 +50,40 @@ from auth import router as auth_router
 app.include_router(auth_router)
 
 
-# Input data
+# Input data (matching training code feature order exactly)
 class AccidentData(BaseModel):
 
     Start_Lat: float
     Start_Lng: float
 
-    Temperature_F: float
-    Humidity: float
-    Pressure: float
-    Visibility: float
-    Wind_Speed: float
-    Precipitation: float
+    Temperature_F: float          # matches "Temperature(F)"
+    Humidity: float               # matches "Humidity(%)"
+    Pressure: float               # matches "Pressure(in)"
+    Visibility: float             # matches "Visibility(mi)"
+    Wind_Speed: float             # matches "Wind_Speed(mph)"
+    Precipitation: float          # matches "Precipitation(in)"
 
-    Amenity: bool = False
-    Bump: bool = False
-    Crossing: bool = False
-    Give_Way: bool = False
-    Junction: bool = False
-    No_Exit: bool = False
-    Railway: bool = False
-    Roundabout: bool = False
-    Station: bool = False
-    Stop: bool = False
-    Traffic_Calming: bool = False
-    Traffic_Signal: bool = False
+    Amenity: bool = False         # matches "Amenity"
+    Bump: bool = False            # matches "Bump"
+    Crossing: bool = False        # matches "Crossing"
+    Give_Way: bool = False        # matches "Give_Way"
+    Junction: bool = False        # matches "Junction"
+    No_Exit: bool = False         # matches "No_Exit"
+    Railway: bool = False         # matches "Railway"
+    Roundabout: bool = False      # matches "Roundabout"
+    Station: bool = False         # matches "Station"
+    Stop: bool = False            # matches "Stop"
+    Traffic_Calming: bool = False # matches "Traffic_Calming"
+    Traffic_Signal: bool = False  # matches "Traffic_Signal"
 
-    Hour: int
-    DayOfWeek: int
-    Month: int
+    Hour: int                     # matches "Hour" (0-23)
+    DayOfWeek: int                # matches "DayOfWeek" (0=Mon .. 6=Sun)
+    Month: int                    # matches "Month" (1-12)
 
-    Night: bool
-    Adverse_Weather: bool
+    Night: bool                   # matches "Night" (1=night, 0=day)
+    Adverse_Weather: bool         # matches "Adverse_Weather"
 
-    Distance: float = 0.0
+    # Distance removed — not used in training features
 
 
 
@@ -122,8 +122,6 @@ def build_row(data: AccidentData) -> dict:
 
         "Night": int(data.Night),
         "Adverse_Weather": int(data.Adverse_Weather),
-
-        "Distance(mi)": data.Distance,
     }
 
 
@@ -161,6 +159,16 @@ def health():
     }
 
 
+# Feature importance endpoint
+@app.get("/feature-importance")
+def feature_importance():
+    """Return LightGBM's built-in feature importances (top 5 most important)."""
+    importances = model.feature_importances_
+    features_importance = dict(zip(features, importances))
+    sorted_feats = sorted(features_importance.items(), key=lambda x: x[1], reverse=True)
+    return {"top_features": sorted_feats[:5], "all": sorted_feats}
+
+
 # Prediction endpoint
 @app.post("/predict")
 def predict(data: AccidentData):
@@ -183,12 +191,13 @@ def predict(data: AccidentData):
             }
         }
 
+    except ValueError as ve:
+        # Raised when model features are missing/mismatched
+        raise HTTPException(status_code=400, detail=str(ve))
+
     except Exception as e:
-
-        print("PREDICTION ERROR:")
-        traceback.print_exc()
-
-        raise HTTPException(status_code=500, detail=str(e))
+        # Generic error — mask details in production
+        raise HTTPException(status_code=500, detail="Internal server error during prediction")
 
 
 # Weekday x hour heatmap: same place, weather and road features, all 168 time slots
@@ -221,12 +230,13 @@ def heatmap(data: AccidentData):
             "severity": [[int(classes[d * 24 + h]) for h in range(24)] for d in range(7)],
         }
 
+    except ValueError as ve:
+        # Raised when model features are missing/mismatched
+        raise HTTPException(status_code=400, detail=str(ve))
+
     except Exception as e:
-
-        print("HEATMAP ERROR:")
-        traceback.print_exc()
-
-        raise HTTPException(status_code=500, detail=str(e))
+        # Generic error — mask details in production
+        raise HTTPException(status_code=500, detail="Internal server error during heatmap generation")
 
 
 # Serve the website. The three files can sit next to main.py or inside a "frontend" folder.
