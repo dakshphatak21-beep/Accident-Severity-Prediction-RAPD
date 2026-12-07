@@ -1,6 +1,6 @@
-# RAPD: Accident Severity Prediction. Setup guide
+# RAPD: Traffic Severity Prediction. Setup guide
 
-RAPD predicts how severe an accident would be (levels 1 to 4) from the weather, road features, location and time of day. It also gives a 0 to 100 risk score and a weekday by hour heatmap. Users can log in, save predictions, add notes to them and delete them. Admins get a usage dashboard.
+RAPD predicts the **traffic severity** of an accident (levels 1 to 4) — that is, how severely it would disrupt traffic flow (delay and lane closures) — from the weather, road features, location and time of day. It also gives a 0 to 100 risk score and a weekday by hour heatmap. Users can log in, save predictions, add notes to them and delete them. Admins get a usage dashboard.
 
 **Stack:** FastAPI (backend), MySQL (database), LightGBM (model), plain HTML, CSS and JavaScript (website), Render (hosting).
 
@@ -77,7 +77,7 @@ Check it:
 | Role | Can do |
 |---|---|
 | User | Sign up, log in, make predictions, save them to history, add or edit a note, delete their own saved predictions |
-| Admin | Everything a user can do, plus the Admin section (total users, total saved predictions, severity breakdown, recent predictions) and editing or deleting any saved prediction |
+| Admin | Everything a user can do, plus the Admin section (total users, total saved predictions, traffic severity breakdown, recent predictions) and editing or deleting any saved prediction |
 
 Who the app is for: drivers checking a place and time, traffic police and emergency services planning around risky conditions, and admins who monitor usage.
 
@@ -107,11 +107,57 @@ Login lasts 7 days and is kept in the browser (localStorage). Log out clears it.
 
 ## 8. About the model
 
-- Trained on a large sample of the US Accidents dataset with LightGBM, after comparing XGBoost and Random Forest.
-- Inputs: latitude and longitude, weather (temperature, humidity, pressure, visibility, wind, precipitation), 12 road features, hour, day of week, month, night and adverse weather.
-- Fields that are only known after an accident, such as how much road it affected, are not used, so the model only sees information available beforehand.
-- Most accidents in the data are level 2, so the model is strongest there and weaker on the rare levels 1 and 4.
-- It was trained on US accidents, so results for other countries are only a rough guide.
+- Trained on a large sample of the **Kaggle US Accidents dataset** with LightGBM, after comparing XGBoost and Random Forest.
+- **Inputs**: latitude and longitude, weather (temperature, humidity, pressure, visibility, wind, precipitation), **12 road features**, hour, day of week, month, night and adverse weather.
+- **Fields that are only known after an accident**, such as the end time and the length of the jam, are not used, so the model only sees information available beforehand.
+- Most accidents in the data are **level 2**, so the model is strongest there and weaker on the rare levels 1 and 4.
+- It was trained on **US accidents**, so results for other countries are only a rough guide.
+- The model predicts **traffic severity** — given the weather, road features, location and time of day, it predicts how severely a traffic accident would disrupt traffic flow, on a scale of 1 (least impact) to 4 (severe impact).
+
+### 8.1 What the traffic severity levels mean
+
+In the Kaggle US Accidents dataset the target column `Severity` measures **how severely the accident disrupted traffic flow**, not injury severity:
+
+| Level | Impact | Description |
+|---|---|---|
+| `1` | **Least impact** | Minimal disruption to traffic, resulting in a very short delay |
+| `2` | **Moderate impact** | Standard traffic delay; this is the most common class in the dataset |
+| `3` | **High impact** | Significant slowdown or lane closures |
+| `4` | **Severe impact** | Major disruption to traffic flow, resulting in a long delay |
+
+**Class imbalance**: Level 2 accounts for the vast majority of records, while levels 1 and 4 make up a much smaller fraction. The model is therefore strongest on level 2 and weaker on the rare levels 1 and 4.
+
+### 8.2 Model input features (mapped from the US Accidents dataset)
+
+The `build_row()` function in `main.py` maps user input to these features, which come from the US Accidents dataset columns:
+
+| Feature | Type | US Accidents CSV Column | Description |
+|---|---|---|---|
+| `Start_Lat` | float | `Start_Lat` | Latitude of accident location |
+| `Start_Lng` | float | `Start_Lng` | Longitude of accident location |
+| `Temperature(F)` | float | `Temperature(F)` | Temperature in Fahrenheit |
+| `Humidity(%)` | float | `Humidity(%)` | Humidity percentage |
+| `Pressure(in)` | float | `Pressure(in)` | Atmospheric pressure in inches |
+| `Visibility(mi)` | float | `Visibility(mi)` | Visibility in miles |
+| `Wind_Speed(mph)` | float | `Wind_Speed(mph)` | Wind speed in mph |
+| `Precipitation(in)` | float | `Precipitation(in)` | Precipitation in inches |
+| `Amenity` | bool | `Amenity` | Whether there's an amenity nearby |
+| `Bump` | bool | `Bump` | Whether there's a bump/hump |
+| `Crossing` | bool | `Crossing` | Whether there's a crossing |
+| `Give_Way` | bool | `Give_Way` | Whether give-way rule applies |
+| `Junction` | bool | `Junction` | Whether at a junction |
+| `No_Exit` | bool | `No_Exit` | Whether it's a no-exit road |
+| `Railway` | bool | `Railway` | Whether near railway |
+| `Roundabout` | bool | `Roundabout` | Whether at a roundabout |
+| `Stop` | bool | `Stop` | Whether at a stop sign |
+| `Traffic_Calming` | bool | `Traffic_Calming` | Whether traffic calming measures present |
+| `Traffic_Signal` | bool | `Traffic_Signal` | Whether traffic signal present |
+| `Hour` | int | derived from `Start_Time` | Hour of day (0-23) |
+| `DayOfWeek` | int | derived from `Start_Time` | Day of week (0-6) |
+| `Month` | int | derived from `Start_Time` | Month (1-12) |
+| `Night` | bool | derived | Whether it's night time |
+| `Adverse_Weather` | bool | derived | Whether adverse weather conditions |
+| `Distance(mi)` | float | `Distance(mi)` | Length of road affected (default 0.0; see section 9) |
 
 ## 9. Known limits
 
